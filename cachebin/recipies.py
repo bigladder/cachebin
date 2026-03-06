@@ -32,12 +32,13 @@ tinytex_manager = BinaryManager(
     get_archive_extension=lambda system: process_map(
         {"windows": "zip", "linux": "tar.gz", "darwin": "tgz"}, "system", system
     ),
-    get_extracted_bin_path=lambda system, architecture: f"bin/universal-{system}"
-    if system == "darwin"
-    else f"bin/{system}"
-    if system == "windows"
-    else f"bin/{architecture}-{system}",
-    post_extraction_calls=[("tlmgr", ["update", "--self"])],
+    get_extracted_bin_path=lambda system, architecture: (
+        f"bin/universal-{system}"
+        if system == "darwin"
+        else f"bin/{system}"
+        if system == "windows"
+        else f"bin/{architecture}-{system}"
+    ),
 )
 
 pandoc_crossref_manager = BinaryManager(
