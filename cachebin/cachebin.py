@@ -136,9 +136,8 @@ class BinaryVersion:
         if not self.binary_directory_path.exists():
             raise FileNotFoundError(f"Binary directory path '{self.binary_directory_path}' does not exist.")
         if extracted:
-            for call in self.parent._post_extraction_calls:
-                command, args = call
-                print(self.call(command, args, self.binary_directory_path))
+            for command, args, acceptable_exit_codes in self.parent._post_extraction_calls:
+                print(self.call(command, args, self.binary_directory_path, acceptable_exit_codes=acceptable_exit_codes))
 
     def get_binary_path(self, command: str | None = None) -> Path:
         """
@@ -169,6 +168,7 @@ class BinaryVersion:
         arguments: list[str] | None = ...,
         working_directory: Path | str = ...,
         output_file_path: None = ...,
+        acceptable_exit_codes: list[int] | None = ...,
     ) -> str: ...
 
     @overload
@@ -178,6 +178,7 @@ class BinaryVersion:
         arguments: list[str] | None = ...,
         working_directory: Path | str = ...,
         output_file_path: str | Path = ...,
+        acceptable_exit_codes: list[int] | None = ...,
     ) -> None: ...
 
     def call(
@@ -186,6 +187,7 @@ class BinaryVersion:
         arguments: list[str] | None = None,
         working_directory: Path | str = Path.cwd(),
         output_file_path: str | Path | None = None,
+        acceptable_exit_codes: list[int] | None = None,
     ) -> str | None:
         """
         Calls the binary with the specified command and arguments.
@@ -224,7 +226,9 @@ class BinaryVersion:
             cwd=working_directory,
         )
         stdout, stderr = process.communicate()
-        if process.returncode != 0:
+        if acceptable_exit_codes is None:
+            acceptable_exit_codes = [0]
+        if process.returncode not in acceptable_exit_codes:
             raise RuntimeError(
                 f"Command '{binary_path} {' '.join(arguments)}' failed with error:\n"
                 f"{stderr.decode('utf-8')}\n{stdout.decode('utf-8')}"
@@ -261,7 +265,7 @@ class BinaryManager:
         ] = default_platform_string,  # returns platform string used in url_pattern
         get_extracted_bin_path: Callable[[str, str], str] = default_extracted_bin_path,  # returns extracted bin path
         cache_directory: Path | str | None = None,
-        post_extraction_calls: list[tuple[str, list[str]]] | None = None,
+        post_extraction_calls: list[tuple[str, list[str], list[int]]] | None = None,
     ):
         self.package_name = package_name
         self.url_pattern = url_pattern
@@ -270,6 +274,7 @@ class BinaryManager:
         self._platform_string = get_platform_string(self._system, self._architecture)
         self._extension = get_archive_extension(self._system)
         self._extracted_bin_path = get_extracted_bin_path(self._system, self._architecture)
+        self._post_extraction_calls: list[tuple[str, list[str], list[int]]]
         if post_extraction_calls is None:
             self._post_extraction_calls = []
         else:
@@ -303,15 +308,20 @@ class BinaryManager:
             self._versions[version] = BinaryVersion(version, self)
         return self._versions[version]
 
-    def add_post_extraction_call(self, command: str, args: list[str]) -> None:
+    def add_post_extraction_call(
+        self, command: str, args: list[str], acceptable_exit_codes: list[int] | None = None
+    ) -> None:
         """
         Adds a post-extraction call to the manager.
 
         Args:
             command (str): The command to execute.
             args (list[str]): Additional arguments for the command.
+            acceptable_exit_codes (list[int] | None): Exit codes to treat as success. Defaults to [0].
         """
-        self._post_extraction_calls.append((command, args))
+        if acceptable_exit_codes is None:
+            acceptable_exit_codes = [0]
+        self._post_extraction_calls.append((command, args, acceptable_exit_codes))
 
     def clear_cache(self) -> None:
         """
